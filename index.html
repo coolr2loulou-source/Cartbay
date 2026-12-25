@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src data: blob:; font-src data:; worker-src 'self' blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cartbay">
+<meta name="theme-color" content="#101218">
+<title>Cartbay</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23101218'/><rect x='12' y='10' width='40' height='44' rx='6' fill='%23ffb547'/><path d='M26 22l16 10-16 10z' fill='%23101218'/></svg>">
+<style>
+:root{color-scheme:dark;--bg:#101218;--card:#1b1e28;--line:#2d3140;--ink:#eef0f6;--mut:#8f95a8;--acc:#ffb547}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--ink);font:16px -apple-system,system-ui,sans-serif;touch-action:manipulation}
+#lib,#play{position:fixed;inset:0}
+#lib{overflow-y:auto;overscroll-behavior:contain;padding:calc(env(safe-area-inset-top) + 16px) calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 96px) calc(env(safe-area-inset-left) + 16px)}
+h1{margin:0;font:800 32px ui-rounded,system-ui;letter-spacing:-.02em}
+small,.hint,.launch span{color:var(--mut);font-size:13px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:18px}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+input,select{display:block;width:100%;margin-top:4px}
+.card{position:relative;background:var(--card);border-top:8px solid var(--acc);border-radius:8px 8px 18px 18px;overflow:hidden}
+.launch{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;height:100%;min-height:150px;border:0;border-radius:0;text-align:left;overflow-wrap:anywhere}
+.launch b{font-size:40px}
+.edit{position:absolute;top:8px;right:8px;padding:5px 10px;font-size:12px}
+footer{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 16px calc(env(safe-area-inset-bottom) + 10px);background:var(--bg)}
+.go{flex:1;background:var(--acc);color:#231600;border:0;font-weight:700}
+.bad{color:#ff7b72}
+dialog{width:min(92vw,380px);max-height:85%;overflow:auto;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:18px}
+dialog::backdrop{background:#000a}
+dialog label{display:block;margin-bottom:10px}
+dialog label input[type=checkbox]{display:inline;width:auto;margin-right:8px}
+dialog button{margin:4px 4px 0 0}
+#play{background:#000;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#stage,iframe{display:block;width:100%;height:100%;border:0}
+#fab,#menu{position:absolute;right:calc(env(safe-area-inset-right) + 6px);z-index:3}
+#fab{top:calc(env(safe-area-inset-top) + 6px);width:38px;height:38px;padding:0;border-radius:50%;opacity:.4}
+#menu{top:calc(env(safe-area-inset-top) + 50px);display:grid;gap:6px}
+#rot{position:absolute;inset:0;z-index:2;display:none;place-content:center;gap:16px;background:var(--bg);text-align:center}
+@media (orientation:portrait){#play[data-o=landscape] #rot{display:grid}}
+@media (orientation:landscape){#play[data-o=portrait] #rot{display:grid}}
+</style>
+</head>
+<body>
+<main id="lib">
+  <h1>Cartbay</h1>
+  <small id="use"></small>
+  <div id="grid"></div>
+  <p class="hint">Use self-contained .html files. External links and relative assets won’t load.</p>
+  <footer><button class="go" id="add">+ Import Game</button><button id="bk">Backup</button><button id="rs">Restore</button></footer>
+</main>
+<input type="file" id="pick" accept=".html,.htm" hidden>
+<input type="file" id="pickJson" accept=".json" hidden>
+<dialog id="dlg">
+  <label>Title<input id="fT" maxlength="60"></label>
+  <label>Description<input id="fD" maxlength="120"></label>
+  <label>Emoji icon<input id="fI" maxlength="8"></label>
+  <label>Orientation<select id="fO"><option value="">Any</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
+  <label><input type="checkbox" id="fS">Keep this game’s saves</label>
+  <button class="go" id="ok">Save</button><button id="no">Cancel</button>
+  <button id="ex">Export .html</button><button id="del" class="bad">Delete</button>
+</dialog>
+<div id="play" hidden>
+  <div id="stage"></div>
+  <div id="rot">Rotate your iPhone<button>Play anyway</button></div>
+  <button id="fab" aria-label="Game menu">⋯</button>
+  <div id="menu" hidden><button data-a="hub">Back to hub</button><button data-a="reload">Reload game</button><button data-a="close">Resume</button></div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const el=(tag,cls,text='')=>Object.assign(document.createElement(tag),{className:cls,textContent:text});
+const mb=n=>(n/1048576).toFixed(1)+' MB';
+const clean=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([,v])=>typeof v==='string'));
+const orientOf=v=>['portrait','landscape'].includes(v)?v:'';
+const fail=e=>alert(e?.name==='QuotaExceededError'?'Storage is full. Back up, then delete some games.':'Error: '+(e?.message||e));
+let db,cur,editing,timer;
+
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+function openDB(){
+  const r=indexedDB.open('cartbay',1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore('games',{keyPath:'id'});r.result.createObjectStore('saves')};
+  return req(r);
+}
+const get=(store,key)=>req(db.transaction(store).objectStore(store)[key===undefined?'getAll':'get'](key));
+const write=fn=>new Promise((ok,no)=>{
+  const t=db.transaction(['games','saves'],'readwrite');
+  t.oncomplete=ok;t.onabort=()=>no(t.error);
+  fn(t.objectStore('games'),t.objectStore('saves'));
+});
+
+async function render(){
+  const games=(await get('games')).sort((a,b)=>a.added-b.added);
+  const grid=$('#grid');grid.textContent='';
+  for(const g of games){
+    const card=el('div','card'),play=el('button','launch'),ed=el('button','edit','Edit');
+    play.append(el('b','',g.icon||'🎮'),el('strong','',g.title),el('span','',g.desc));
+    play.onclick=()=>launch(g);ed.onclick=()=>edit(g);
+    card.append(play,ed);grid.append(card);
+  }
+  if(!games.length)grid.append(el('p','hint','No games yet. Tap “+ Import Game” and pick an .html file.'));
+  const e=await navigator.storage?.estimate?.();
+  $('#use').textContent=e?`${mb(e.usage)} used of about ${mb(e.quota)}`:'';
+}
+
+function edit(g,isNew){
+  editing=g;
+  $('#fT').value=g.title;$('#fD').value=g.desc;$('#fI').value=g.icon;$('#fO').value=g.orient;$('#fS').checked=g.keep;
+  $('#ex').hidden=$('#del').hidden=!!isNew;
+  $('#dlg').showModal();
+}
+$('#ok').onclick=async()=>{
+  Object.assign(editing,{title:$('#fT').value.trim()||'Untitled',desc:$('#fD').value.trim(),icon:$('#fI').value.trim(),orient:$('#fO').value,keep:$('#fS').checked});
+  try{await write(G=>G.put(editing));$('#dlg').close();await render()}catch(e){fail(e)}
+};
+$('#no').onclick=()=>$('#dlg').close();
+$('#del').onclick=async()=>{
+  if(!confirm('Delete this game and its saves?'))return;
+  try{await write((G,S)=>{G.delete(editing.id);S.delete(editing.id)});$('#dlg').close();await render()}catch(e){fail(e)}
+};
+$('#ex').onclick=()=>give(editing.html,editing.title.replace(/[^\p{L}\p{N}-]+/gu,'_')+'.html','text/html');
+
+$('#add').onclick=()=>$('#pick').click();
+$('#pick').onchange=async ev=>{
+  const f=ev.target.files[0];ev.target.value='';if(!f)return;
+  try{
+    const html=await f.text(),d=new DOMParser().parseFromString(html,'text/html');
+    const meta=n=>d.querySelector(`meta[name="${n}"]`)?.content.trim()||'';
+    edit({id:crypto.randomUUID(),html,added:Date.now(),keep:true,
+      title:(d.title.trim()||f.name.replace(/\.html?$/i,'')).slice(0,60),
+      desc:meta('description').slice(0,120),icon:meta('game-icon').slice(0,8),
+      orient:orientOf(meta('game-orientation'))},true);
+  }catch(e){fail(e)}
+};
+
+async function give(data,name,type){
+  const file=new File([data],name,{type});
+  if(navigator.canShare?.({files:[file]})){
+    try{return await navigator.share({files:[file]})}catch(e){if(e.name==='AbortError')return}
+  }
+  const url=URL.createObjectURL(file);
+  Object.assign(document.createElement('a'),{href:url,download:name}).click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+$('#bk').onclick=async()=>{
+  try{
+    const games=await get('games');
+    for(const g of games)g.save=await get('saves',g.id)||{};
+    await give(JSON.stringify({cartbay:1,games}),`cartbay-backup-${new Date().toISOString().slice(0,10)}.json`,'application/json');
+  }catch(e){fail(e)}
+};
+$('#rs').onclick=()=>$('#pickJson').click();
+$('#pickJson').onchange=async ev=>{
+  const f=ev.target.files[0];ev.target.value='';if(!f)return;
+  try{
+    const b=JSON.parse(await f.text());
+    if(b.cartbay!==1||!Array.isArray(b.games))throw Error('Not a Cartbay backup.');
+    if(!confirm('Restore? Games with the same ID will be overwritten.'))return;
+    await write((G,S)=>{
+      for(const g of b.games){
+        if(typeof g?.id!=='string'||typeof g.html!=='string')continue;
+        G.put({id:g.id,html:g.html,added:+g.added||Date.now(),keep:g.keep!==false,orient:orientOf(g.orient),
+          title:String(g.title||'Untitled').slice(0,60),desc:String(g.desc||'').slice(0,120),icon:String(g.icon||'').slice(0,8)});
+        S.put(clean(g.save),g.id);
+      }
+    });
+    await render();
+  }catch(e){fail(e)}
+};
+
+// Runs INSIDE the sandboxed game, before its own scripts.
+function boot(data,keep){
+  const stop=e=>e.preventDefault();
+  addEventListener('gesturestart',stop);addEventListener('dblclick',stop);
+  const css=document.createElement('style');
+  css.textContent='html,body{overscroll-behavior:none;touch-action:manipulation;-webkit-user-select:none;-webkit-touch-callout:none}input,textarea{-webkit-user-select:auto}';
+  document.documentElement.append(css);
+  const make=(s,send)=>{
+    const api={
+      getItem:k=>Object.hasOwn(s,k)?s[k]:null,
+      setItem(k,v){s[k]=String(v);send(s)},
+      removeItem(k){delete s[k];send(s)},
+      clear(){for(const k in s)delete s[k];send(s)},
+      key:i=>Object.keys(s)[i]??null,
+      get length(){return Object.keys(s).length}
+    };
+    return new Proxy(api,{get:(t,k)=>k in t?t[k]:s[k],set:(t,k,v)=>(t.setItem(k,v),true),deleteProperty:(t,k)=>(t.removeItem(k),true)});
+  };
+  const send=keep?s=>parent.postMessage({cartbaySave:s},'*'):()=>{};
+  Object.defineProperty(window,'localStorage',{configurable:true,value:make(data,send)});
+  Object.defineProperty(window,'sessionStorage',{configurable:true,value:make({},()=>{})});
+}
+
+function mount(){
+  const frame=document.createElement('iframe');
+  frame.setAttribute('sandbox','allow-scripts allow-pointer-lock allow-forms');
+  const data=JSON.stringify(cur.save).replace(/</g,'\\u003c');
+  const js=`<script>(${boot})(${data},${!!cur.g.keep})<\/script>`;
+  const h=cur.g.html,doc=h.match(/<!doctype[^>]*>/i),i=doc?doc.index+doc[0].length:0;
+  frame.srcdoc=h.slice(0,i)+js+h.slice(i);
+  $('#stage').replaceChildren(frame);
+}
+async function launch(g){
+  try{
+    cur={g,save:clean(await get('saves',g.id))};
+    $('#play').dataset.o=g.orient;$('#menu').hidden=true;
+    $('#lib').hidden=true;$('#play').hidden=false;
+    mount();
+  }catch(e){fail(e)}
+}
+function flush(){
+  clearTimeout(timer);timer=0;
+  if(!cur?.dirty)return;
+  cur.dirty=false;
+  const {g,save}=cur;
+  write((G,S)=>S.put(save,g.id)).catch(fail);
+}
+function quit(){
+  flush();$('#stage').replaceChildren();cur=null;
+  $('#play').hidden=true;$('#lib').hidden=false;render();
+}
+addEventListener('message',e=>{
+  const frame=$('#stage iframe'),d=e.data?.cartbaySave;
+  if(!cur||!frame||e.source!==frame.contentWindow||!cur.g.keep||!d)return;
+  const s=clean(d);
+  if(JSON.stringify(s).length>2e6)return;
+  cur.save=s;cur.dirty=true;timer||=setTimeout(flush,300);
+});
+addEventListener('pagehide',flush);
+document.addEventListener('visibilitychange',flush);
+document.addEventListener('gesturestart',e=>e.preventDefault());
+$('#fab').onclick=()=>$('#menu').hidden=!$('#menu').hidden;
+$('#menu').onclick=e=>{
+  const a=e.target.dataset.a;if(!a)return;
+  $('#menu').hidden=true;
+  if(a==='hub')quit();
+  if(a==='reload'){flush();mount()}
+};
+$('#rot button').onclick=()=>$('#play').dataset.o='';
+
+openDB().then(d=>{db=d;navigator.storage?.persist?.();return render()}).catch(fail);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
