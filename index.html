@@ -28,6 +28,7 @@ input,select{display:block;width:100%;margin-top:4px}
 .card{position:relative;background:var(--card);border-top:8px solid var(--acc);border-radius:8px 8px 18px 18px;overflow:hidden}
 .launch{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;height:100%;min-height:150px;border:0;border-radius:0;text-align:left;overflow-wrap:anywhere}
 .launch b{font-size:40px}
+.launch img,#prev{width:48px;height:48px;border-radius:12px;object-fit:cover}
 .edit{position:absolute;top:8px;right:8px;padding:5px 10px;font-size:12px}
 footer{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 16px calc(env(safe-area-inset-bottom) + 10px);background:var(--bg)}
 .go{flex:1;background:var(--acc);color:#231600;border:0;font-weight:700}
@@ -56,15 +57,18 @@ dialog button{margin:4px 4px 0 0}
   <footer><button class="go" id="add">+ Import Game</button><button id="bk">Backup</button><button id="rs">Restore</button></footer>
 </main>
 <input type="file" id="pick" accept=".html,.htm" hidden>
+<input type="file" id="pickR" accept=".html,.htm" hidden>
+<input type="file" id="pickImg" accept="image/*" hidden>
 <input type="file" id="pickJson" accept=".json" hidden>
 <dialog id="dlg">
   <label>Title<input id="fT" maxlength="60"></label>
   <label>Description<input id="fD" maxlength="120"></label>
   <label>Emoji icon<input id="fI" maxlength="8"></label>
+  <p><img id="prev" alt=""> <button id="img">Choose image</button><button id="noimg">Remove image</button></p>
   <label>Orientation<select id="fO"><option value="">Any</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
   <label><input type="checkbox" id="fS">Keep this game’s saves</label>
   <button class="go" id="ok">Save</button><button id="no">Cancel</button>
-  <button id="ex">Export .html</button><button id="del" class="bad">Delete</button>
+  <button id="repl">Replace file</button><button id="ex">Export .html</button><button id="del" class="bad">Delete</button>
 </dialog>
 <div id="play" hidden>
   <div id="stage"></div>
@@ -79,7 +83,17 @@ const mb=n=>(n/1048576).toFixed(1)+' MB';
 const clean=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([,v])=>typeof v==='string'));
 const orientOf=v=>['portrait','landscape'].includes(v)?v:'';
 const fail=e=>alert(e?.name==='QuotaExceededError'?'Storage is full. Back up, then delete some games.':'Error: '+(e?.message||e));
-let db,cur,editing,timer;
+let db,cur,editing,timer,draft={};
+const imgOf=v=>typeof v==='string'&&v.startsWith('data:image/')&&v.length<3e5?v:'';
+// Game file metadata: <meta name="description">, <meta name="game-icon" content="data:image/... or emoji">
+async function readGame(f){
+  const html=await f.text(),d=new DOMParser().parseFromString(html,'text/html');
+  const meta=n=>d.querySelector(`meta[name="${n}"]`)?.content.trim()||'';
+  const icon=meta('game-icon'),img=imgOf(icon)||imgOf(d.querySelector('link[rel~="icon"],link[rel="apple-touch-icon"]')?.getAttribute('href'));
+  return {html,img,title:(d.title.trim()||f.name.replace(/\.html?$/i,'')).slice(0,60),
+    desc:meta('description').slice(0,120),icon:icon.startsWith('data:')?'':icon.slice(0,8),orient:orientOf(meta('game-orientation'))};
+}
+function preview(){$('#prev').hidden=$('#noimg').hidden=!draft.img;if(draft.img)$('#prev').src=draft.img}
 
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 function openDB(){
@@ -99,7 +113,7 @@ async function render(){
   const grid=$('#grid');grid.textContent='';
   for(const g of games){
     const card=el('div','card'),play=el('button','launch'),ed=el('button','edit','Edit');
-    play.append(el('b','',g.icon||'🎮'),el('strong','',g.title),el('span','',g.desc));
+    play.append(g.img?Object.assign(el('img',''),{src:g.img,alt:''}):el('b','',g.icon||'🎮'),el('strong','',g.title),el('span','',g.desc));
     play.onclick=()=>launch(g);ed.onclick=()=>edit(g);
     card.append(play,ed);grid.append(card);
   }
@@ -111,13 +125,36 @@ async function render(){
 function edit(g,isNew){
   editing=g;
   $('#fT').value=g.title;$('#fD').value=g.desc;$('#fI').value=g.icon;$('#fO').value=g.orient;$('#fS').checked=g.keep;
-  $('#ex').hidden=$('#del').hidden=!!isNew;
+  draft={img:g.img||''};preview();
+  $('#ex').hidden=$('#del').hidden=$('#repl').hidden=!!isNew;
   $('#dlg').showModal();
 }
 $('#ok').onclick=async()=>{
-  Object.assign(editing,{title:$('#fT').value.trim()||'Untitled',desc:$('#fD').value.trim(),icon:$('#fI').value.trim(),orient:$('#fO').value,keep:$('#fS').checked});
+  Object.assign(editing,{title:$('#fT').value.trim()||'Untitled',desc:$('#fD').value.trim(),icon:$('#fI').value.trim(),orient:$('#fO').value,keep:$('#fS').checked,...draft});
   try{await write(G=>G.put(editing));$('#dlg').close();await render()}catch(e){fail(e)}
 };
+// Replace the file: same id, so saves stay. Nothing is stored until Save.
+$('#repl').onclick=()=>$('#pickR').click();
+$('#pickR').onchange=async ev=>{
+  const f=ev.target.files[0];ev.target.value='';if(!f)return;
+  try{
+    const n=await readGame(f);draft.html=n.html;
+    if(n.desc)$('#fD').value=n.desc;
+    if(n.img)draft.img=n.img;else if(n.icon){$('#fI').value=n.icon;draft.img=''}
+    preview();$('#repl').textContent='File ready: tap Save';
+  }catch(e){fail(e)}
+};
+$('#img').onclick=()=>$('#pickImg').click();
+$('#noimg').onclick=()=>{draft.img='';preview()};
+$('#pickImg').onchange=async ev=>{
+  const f=ev.target.files[0];ev.target.value='';if(!f)return;
+  try{
+    const b=await createImageBitmap(f),s=Math.min(b.width,b.height),c=Object.assign(document.createElement('canvas'),{width:128,height:128});
+    c.getContext('2d').drawImage(b,(b.width-s)/2,(b.height-s)/2,s,s,0,0,128,128);
+    draft.img=c.toDataURL('image/png');preview();
+  }catch(e){fail(e)}
+};
+$('#dlg').addEventListener('close',()=>$('#repl').textContent='Replace file');
 $('#no').onclick=()=>$('#dlg').close();
 $('#del').onclick=async()=>{
   if(!confirm('Delete this game and its saves?'))return;
@@ -129,12 +166,7 @@ $('#add').onclick=()=>$('#pick').click();
 $('#pick').onchange=async ev=>{
   const f=ev.target.files[0];ev.target.value='';if(!f)return;
   try{
-    const html=await f.text(),d=new DOMParser().parseFromString(html,'text/html');
-    const meta=n=>d.querySelector(`meta[name="${n}"]`)?.content.trim()||'';
-    edit({id:crypto.randomUUID(),html,added:Date.now(),keep:true,
-      title:(d.title.trim()||f.name.replace(/\.html?$/i,'')).slice(0,60),
-      desc:meta('description').slice(0,120),icon:meta('game-icon').slice(0,8),
-      orient:orientOf(meta('game-orientation'))},true);
+    edit({id:crypto.randomUUID(),added:Date.now(),keep:true,...await readGame(f)},true);
   }catch(e){fail(e)}
 };
 
@@ -165,7 +197,7 @@ $('#pickJson').onchange=async ev=>{
       for(const g of b.games){
         if(typeof g?.id!=='string'||typeof g.html!=='string')continue;
         G.put({id:g.id,html:g.html,added:+g.added||Date.now(),keep:g.keep!==false,orient:orientOf(g.orient),
-          title:String(g.title||'Untitled').slice(0,60),desc:String(g.desc||'').slice(0,120),icon:String(g.icon||'').slice(0,8)});
+          title:String(g.title||'Untitled').slice(0,60),desc:String(g.desc||'').slice(0,120),icon:String(g.icon||'').slice(0,8),img:imgOf(g.img)});
         S.put(clean(g.save),g.id);
       }
     });
